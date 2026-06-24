@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Code Reviewer</title>
+  <link rel="icon" href="data:," />
+  <style>
+    :root {
+      --bg: #0a0e1a; --surface: #161b2c; --surface2: #0f1424; --border: #1f2940;
+      --text: #e6edf6; --muted: #8b95a8; --accent: #64ffda;
+      --critical: #ff6b6b; --warning: #ffb86b; --suggestion: #7c5cff;
+      --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --mono: 'Consolas', 'JetBrains Mono', monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: var(--font); background: var(--bg); color: var(--text); }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 40px 24px 80px; }
+    header { margin-bottom: 28px; }
+    .eyebrow { font-family: var(--mono); color: var(--accent); font-size: .85rem; }
+    h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 800; letter-spacing: -.02em; margin: 6px 0; }
+    .sub { color: var(--muted); max-width: 640px; }
+    .badge { display: inline-block; font-family: var(--mono); font-size: .72rem; padding: 3px 10px; border-radius: 99px; margin-top: 12px; border: 1px solid var(--border); }
+    .badge.on { color: var(--accent); background: rgba(100,255,218,.1); }
+    .badge.off { color: var(--warning); background: rgba(255,184,107,.1); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .panel h2 { font-size: 1.05rem; margin-bottom: 14px; }
+    .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+    select { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-family: var(--mono); font-size: .85rem; }
+    textarea {
+      width: 100%; height: 360px; resize: vertical; background: var(--surface2);
+      color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+      padding: 14px; font-family: var(--mono); font-size: .85rem; line-height: 1.5;
+    }
+    textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+    .btn {
+      margin-top: 12px; width: 100%; font-family: var(--mono); font-weight: 600;
+      font-size: .9rem; padding: 13px; border-radius: 8px; cursor: pointer;
+      background: rgba(100,255,218,.12); color: var(--accent); border: 1px solid var(--accent);
+      transition: background .2s;
+    }
+    .btn:hover { background: rgba(100,255,218,.22); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .results { min-height: 420px; }
+    .placeholder { color: var(--muted); font-family: var(--mono); font-size: .85rem; text-align: center; padding: 60px 0; }
+    .scorebar { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+    .score { font-size: 2.4rem; font-weight: 800; line-height: 1; }
+    .score small { font-size: .9rem; color: var(--muted); font-weight: 400; }
+    .meta { font-family: var(--mono); font-size: .78rem; color: var(--muted); }
+    .summary { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 14px; color: var(--text); font-size: .92rem; margin-bottom: 18px; }
+    .finding { border: 1px solid var(--border); border-left-width: 3px; border-radius: 8px; padding: 14px; margin-bottom: 12px; background: var(--surface2); }
+    .finding.critical { border-left-color: var(--critical); }
+    .finding.warning { border-left-color: var(--warning); }
+    .finding.suggestion { border-left-color: var(--suggestion); }
+    .finding .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .finding .title { font-weight: 600; font-size: .95rem; }
+    .sev { font-family: var(--mono); font-size: .68rem; text-transform: uppercase; letter-spacing: 1px; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+    .sev.critical { color: var(--critical); background: rgba(255,107,107,.15); }
+    .sev.warning { color: var(--warning); background: rgba(255,184,107,.15); }
+    .sev.suggestion { color: var(--suggestion); background: rgba(124,92,255,.15); }
+    .finding .line { font-family: var(--mono); font-size: .72rem; color: var(--muted); }
+    .finding p { font-size: .86rem; color: var(--muted); margin-top: 6px; }
+    .finding .fix { color: var(--accent); }
+    .clean { text-align: center; color: var(--accent); font-family: var(--mono); padding: 30px 0; }
+    .error { color: var(--critical); font-family: var(--mono); font-size: .85rem; }
+    .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: middle; margin-right: 8px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="eyebrow">AI · developer tool</div>
+      <h1>AI Code Reviewer</h1>
+      <p class="sub">Paste your code and get an instant AI review — bugs, security issues, and improvements, ranked by severity.</p>
+      <span class="badge" id="aiBadge">checking…</span>
+    </header>
+
+    <div class="grid">
+      <div class="panel">
+        <h2>Your code</h2>
+        <div class="toolbar">
+          <label class="meta" for="lang">Language</label>
+          <select id="lang">
+            <option value="auto">Auto-detect</option>
+            <option value="python">Python</option>
+            <option value="javascript">JavaScript</option>
+            <option value="typescript">TypeScript</option>
+            <option value="java">Java</option>
+            <option value="c++">C++</option>
+            <option value="go">Go</option>
+            <option value="sql">SQL</option>
+          </select>
+        </div>
+        <textarea id="code" placeholder="Paste your code here..." spellcheck="false"></textarea>
+        <button class="btn" id="reviewBtn">Review my code</button>
+      </div>
+
+      <div class="panel">
+        <h2>Review</h2>
+        <div class="results" id="results">
+          <div class="placeholder">Your AI review will appear here.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+    var el = function (id) { return document.getElementById(id); };
+
+    var SAMPLE = "def divide(a, b):\n    return a / b\n\ndef get_user(users, name):\n    for u in users:\n        if u['name'] == name:\n            return u\n\nresult = divide(10, 0)\nprint(result)";
+
+    fetch("/api/health").then(function (r) { return r.json(); }).then(function (d) {
+      var b = el("aiBadge");
+      if (d.ai_enabled) { b.className = "badge on"; b.textContent = "AI: Groq connected"; }
+      else { b.className = "badge off"; b.textContent = "Demo mode — add GROQ_API_KEY for real reviews"; }
+    }).catch(function () {});
+
+    function esc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function scoreColor(s) {
+      if (s >= 80) return "var(--accent)";
+      if (s >= 50) return "var(--warning)";
+      return "var(--critical)";
+    }
+
+    function renderReview(d) {
+      var html = "";
+      html += '<div class="scorebar">' +
+                '<div class="score" style="color:' + scoreColor(d.score) + '">' + esc(d.score) + '<small>/100</small></div>' +
+                '<div class="meta">Language: ' + esc(d.language) + '<br>' +
+                  (d.findings.length) + ' finding' + (d.findings.length === 1 ? '' : 's') + '</div>' +
+              '</div>';
+      if (d.summary) html += '<div class="summary">' + esc(d.summary) + '</div>';
+
+      if (!d.findings.length) {
+        html += '<div class="clean">✓ No issues found — clean code!</div>';
+      } else {
+        d.findings.forEach(function (f) {
+          var sev = (f.severity || "suggestion").toLowerCase();
+          if (["critical", "warning", "suggestion"].indexOf(sev) < 0) sev = "suggestion";
+          html += '<div class="finding ' + sev + '">' +
+                    '<div class="head">' +
+                      '<span class="title">' + esc(f.title) + '</span>' +
+                      '<span class="sev ' + sev + '">' + sev + '</span>' +
+                    '</div>' +
+                    (f.line != null ? '<div class="line">line ' + esc(f.line) + '</div>' : '') +
+                    '<p>' + esc(f.description) + '</p>' +
+                    (f.suggestion ? '<p class="fix">→ ' + esc(f.suggestion) + '</p>' : '') +
+                  '</div>';
+        });
+      }
+      el("results").innerHTML = html;
+    }
+
+    function runReview() {
+      var code = el("code").value.trim();
+      if (!code) { el("code").value = SAMPLE; code = SAMPLE; }
+      var btn = el("reviewBtn");
+      btn.disabled = true;
+      el("results").innerHTML = '<div class="placeholder"><span class="spinner"></span>Analyzing your code…</div>';
+
+      fetch("/api/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code, language: el("lang").value })
+      })
+      .then(function (r) {
+        return r.json().then(function (data) {
+          if (!r.ok) throw new Error(data.detail || ("HTTP " + r.status));
+          return data;
+        });
+      })
+      .then(renderReview)
+      .catch(function (e) {
+        el("results").innerHTML = '<div class="error">Error: ' + esc(e.message) + '</div>';
+      })
+      .finally(function () { btn.disabled = false; });
+    }
+
+    el("reviewBtn").addEventListener("click", runReview);
+  </script>
+</body>
+</html>
